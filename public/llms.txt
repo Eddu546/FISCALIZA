@@ -1,9 +1,16 @@
 ## Pages
+- [- FISCALIZA](/politicianprofile): No description available
 - [- Senado](/senatorprofile): No description available
-- [Comparar Deputados - FISCALIZA](/comparison): No description available
+- [Admin - FISCALIZA](/admincorrections): No description available
+- [Analytics - FISCALIZA](/analytics): Analises da composicao da Camara dos Deputados com dados oficiais.
+- [Comparar Indicadores - FISCALIZA](/comparison): No description available
+- [Dados validados - FISCALIZA](/validatedmetrics): No description available
 - [Deputados - FISCALIZA](/deputados): No description available
+- [Enviar correcao - FISCALIZA](/correction): Envie uma correcao ou evidencia para revisao manual dos indicadores do FISCALIZA.
 - [FISCALIZA - Auditoria Cidadã e Transparência Política](/home): No description available
-- [Meu DNA Político - Fiscaliza, MBL!](/dnapolitico): Descubra quais políticos votam como você. Responda ao quiz e veja seu nível de afinidade com os parlamentares.
+- [Meu DNA Político - Fiscaliza, MBL!](/dnapolitico): Descubra sua afinidade ideológica estimada por partido. Responda ao quiz e veja o nível de afinidade estimada com os parlamentares — não é o histórico de votação deles.
+- [Pontos de Atencao - FISCALIZA](/attentionpoints): No description available
+- [Rankings Auditaveis - FISCALIZA](/rankings): No description available
 - [Resultados para "" - FISCALIZA](/searchresults): No description available
 - [Roteiro de Expansão - Fiscaliza, MBL!](/roadmap): Veja o que já foi feito e quais são os próximos passos da plataforma de fiscalização do MBL.
 - [Senadores - FISCALIZA](/senadores): No description available

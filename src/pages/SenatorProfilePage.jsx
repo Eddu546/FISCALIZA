@@ -116,7 +116,7 @@ const SenatorProfilePage = () => {
                 </span>
               </div>
               <div className="mt-5 rounded-lg border border-blue-100 bg-blue-50 p-4 text-sm text-blue-900">
-                Indicadores do Senado sao exibidos com cautela. O FISCALIZA nao usa score geral nem transforma registros incompletos em acusacoes de falta.
+                Indicadores do Senado sao exibidos com cautela. O FISCALIZA nao usa score geral nem transforma registros incompletos em acusacoes de falta. O score de relatorias usa o endpoint real do Senado e esta marcado como "a validar contra a API oficial" ate teste ao vivo.
               </div>
             </div>
 
@@ -141,6 +141,7 @@ const SenatorProfilePage = () => {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
               <TrustMetricCard metric={metrics.relatorias} />
+              <TrustMetricCard metric={metrics.scoreRelatorias} />
               <TrustMetricCard metric={metrics.votacoes} />
               <TrustMetricCard metric={metrics.despesas} />
               <TrustMetricCard metric={metrics.discursos} />

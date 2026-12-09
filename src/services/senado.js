@@ -60,14 +60,26 @@ export const getSenadorDetalhes = async (id) => {
   return data;
 };
 
+/**
+ * Relatorias de senador — endpoint REAL da API do Senado, resgatado de
+ * TESTE2V1/src/services/senado.js e adaptado para fetchSenado
+ * (cachedJsonFetch) no padrao FISCALIZA.
+ * GET /senador/{id}/relatorias?ano={ano} -> MateriasRelatadas.Materia
+ * (fallback: Relatorias.Materia).
+ * Status: A VALIDAR contra a API oficial — o endpoint existe no codigo do
+ * TESTE2V1, mas ainda nao foi confirmado com teste ao vivo nesta copia.
+ * Exiba com confianca media e com o aviso "a validar contra a API oficial".
+ */
 export const getSenadorRelatorias = async (id, ano) => {
   if (!id) return [];
-  const data = [];
+  const raw = await fetchSenado(`/senador/${encodeURIComponent(id)}/relatorias?ano=${encodeURIComponent(ano)}`);
+  const lista = raw.data?.MateriasRelatadas?.Materia || raw.data?.Relatorias?.Materia;
+  const data = ensureArray(lista);
   data.__meta = {
-    fetchedAt: new Date().toISOString(),
-    sourceName: 'Senado Federal - Dados Abertos',
-    sourceUrl: SENADO_SOURCE_URL,
-    unavailableReason: 'Endpoint de relatorias individuais nao foi confirmado nesta integracao.',
+    fetchedAt: raw.fetchedAt,
+    sourceName: raw.sourceName,
+    sourceUrl: raw.sourceUrl,
+    validationStatus: 'a validar contra a API oficial',
     requestedYear: ano,
   };
   return data;

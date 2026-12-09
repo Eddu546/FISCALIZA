@@ -30,6 +30,155 @@ const countMonthsWithExpenses = (despesas) => {
   return Math.max(months.size, 1);
 };
 
+/* ========================================================================
+   RESGATE TESTE2V1 (mesclagem de 09/12/2026)
+   Funcoes puras de pontuacao resgatadas de TESTE2V1/src/lib/legislative-logic.js.
+   Os exports publicos abaixo as envolvem no formato KPI do FISCALIZA
+   (createKpi, com fonte, metodo e confianca). As formulas sao as originais;
+   a honestidade esta no rotulo e na confianca, nao na alteracao dos pesos.
+   ======================================================================== */
+
+// Rotulo honesto obrigatorio para qualquer contagem de relatoria de deputado.
+// A relatoria de deputado e HEURISTICA (ver getDeputadoRelatorias em
+// src/services/camara.js): nunca chame de "relatorias aprovadas".
+export const HEURISTIC_REATORIA_LABEL =
+  'Pareceres/relatorias inferidas por autoria (heuristica, nao oficial)';
+
+export const HEURISTIC_REATORIA_METHOD =
+  'Proposicoes de autoria do deputado (GET /api/v2/proposicoes?idDeputadoAutor={id}&ano={ano}&itens=100, 1 pagina) filtradas por sigla PARECER/REL/PRC ou ementa contendo "relator". Nao confirma que o deputado foi relator nem que houve aprovacao.';
+
+// Producao legislativa de deputado (TESTE2V1): PL/PLP 20, PEC 60, MPV 30,
+// relatoria inferida 40; normalizado para 0-100 com 300 pontos como teto
+// de referencia ("parlamentar excepcional"). PLP conta como PL (20) na
+// formula original — mantido para fidelidade ao resgate.
+export const scoreProducaoDeputado = (proposicoes, relatoriasInferidas) => {
+  const listaProposicoes = ensureArray(proposicoes);
+  const listaRelatorias = ensureArray(relatoriasInferidas);
+  const plCount = listaProposicoes.filter((p) => ['PL', 'PLP'].includes(p.siglaTipo)).length;
+  const pecCount = listaProposicoes.filter((p) => p.siglaTipo === 'PEC').length;
+  const mpCount = listaProposicoes.filter((p) => p.siglaTipo === 'MPV').length;
+  const relatoriasCount = listaRelatorias.length;
+  const rawScore = plCount * 20 + pecCount * 60 + mpCount * 30 + relatoriasCount * 40;
+  const score = Math.min(100, Math.round((rawScore / 300) * 100));
+  return {
+    score,
+    rawScore,
+    plCount,
+    pecCount,
+    mpCount,
+    relatoriasCount,
+    label: score > 85 ? 'Parlamentar de Elite' : score > 60 ? 'Alta Produtividade' : 'Produtividade Media',
+  };
+};
+
+// Relatoria de deputado (TESTE2V1): 10 pontos por item inferido, teto 100.
+// O item de entrada DEVE ser a lista inferida por autoria (heuristica).
+export const scoreRelatorDeputado = (relatoriasInferidas) => {
+  const count = ensureArray(relatoriasInferidas).length;
+  return { score: Math.min(100, count * 10), count, label: `${count} pareceres/relatorias inferidos` };
+};
+
+// Eficiencia de gastos de deputado (TESTE2V1): teto de referencia anual
+// de R$ 480 mil. Score 100 quando nao ha gasto registrado — por isso o
+// export publico so calcula este KPI quando ha despesas retornadas.
+export const TETO_REFERENCIA_GASTOS_ANUAL = 480000;
+
+export const scoreGastosDeputado = (despesas) => {
+  const lista = ensureArray(despesas);
+  const totalGasto = lista.reduce((acc, d) => acc + (parseFloat(d.valorLiquido) || 0), 0);
+  let score = 100;
+  if (totalGasto > 0) {
+    score = Math.max(0, Math.round(((TETO_REFERENCIA_GASTOS_ANUAL - totalGasto) / TETO_REFERENCIA_GASTOS_ANUAL) * 100));
+  }
+  return {
+    score,
+    totalGasto,
+    tetoReferencia: TETO_REFERENCIA_GASTOS_ANUAL,
+    label: score > 80 ? 'Excelente Economia' : score > 50 ? 'Gasto Controlado' : 'Gasto Elevado',
+  };
+};
+
+// Score geral de deputado (TESTE2V1): producao 60%, gastos 30%,
+// assiduidade 5%, discursos 5%. Aceita KPIs do FISCALIZA ({value}) ou
+// objetos simples do TESTE2V1 ({score}).
+export const scoreOverallDeputado = (producao, gastos, assiduidade, discursos) => {
+  const readScore = (input) => {
+    if (!input) return 0;
+    if (typeof input.value === 'number') return input.value;
+    if (typeof input.score === 'number') return input.score;
+    return 0;
+  };
+  const pScore = readScore(producao);
+  const gScore = readScore(gastos);
+  const aScore = readScore(assiduidade);
+  const dScore = readScore(discursos);
+  const overallScore = Math.round(pScore * 0.6 + gScore * 0.3 + aScore * 0.05 + dScore * 0.05);
+  return {
+    score: overallScore,
+    components: { producao: pScore, gastos: gScore, assiduidade: aScore, discursos: dScore },
+    label: overallScore > 85 ? 'Parlamentar de Elite' : overallScore > 65 ? 'Bom Desempenho' : 'Desempenho Regular',
+  };
+};
+
+// Relatoria de senador (TESTE2V1): PEC 10, PLP/MPV 5, outros tipos 1;
+// score = min(100, soma * 2). Os dados vem do endpoint REAL do Senado
+// (getSenadorRelatorias), mas o endpoint ainda esta "a validar contra a
+// API oficial" — o KPI publico carrega esse aviso.
+export const scoreRelatorSenador = (materias) => {
+  const lista = ensureArray(materias);
+  if (lista.length === 0) {
+    return { score: 0, resumo: 'Nenhuma relatoria no periodo', destaques: [], count: 0 };
+  }
+  let rawScore = 0;
+  const destaques = [];
+  lista.forEach((materia) => {
+    const tipo = materia.IdentificacaoMateria?.SiglaSubtipoMateria;
+    if (tipo === 'PEC') {
+      rawScore += 10;
+      destaques.push(materia);
+    } else if (tipo === 'PLP' || tipo === 'MPV') {
+      rawScore += 5;
+      if (destaques.length < 5) destaques.push(materia);
+    } else {
+      rawScore += 1;
+    }
+  });
+  return {
+    score: Math.min(100, rawScore * 2),
+    resumo: `${lista.length} materias relatadas`,
+    destaques: destaques.slice(0, 4),
+    count: lista.length,
+  };
+};
+
+// Comissoes estrategicas de senador (TESTE2V1): CCJ, CAE e CRE valem
+// 30 pontos como titular e 10 como suplente (qualquer outro papel).
+// Resgatado como funcao pura; NAO ha fetch de comissoes em nenhum dos
+// repositorios (nem TESTE2V1 usava esta funcao nas paginas), entao nenhum
+// componente a chama ainda — aguarda integracao de getSenadorComissoes.
+export const scoreComissoesEstrategicas = (comissoes) => {
+  const lista = ensureArray(comissoes);
+  const importantes = ['CCJ', 'CAE', 'CRE'];
+  const papeis = [];
+  let score = 0;
+  lista.forEach((c) => {
+    const sigla = c.Comissao?.SiglaComissao;
+    const papel = c.DescricaoParticipacao;
+    if (importantes.includes(sigla) && papel === 'Titular') {
+      score += 30;
+      papeis.push(`${sigla} (Titular)`);
+    } else if (importantes.includes(sigla)) {
+      score += 10;
+      papeis.push(`${sigla} (Suplente)`);
+    }
+  });
+  return {
+    score: score > 0 ? score : 0,
+    label: score > 50 ? 'Alta Influencia' : score > 0 ? 'Influencia Moderada' : 'Baixa Influencia',
+    papeis,
+  };
+};
+
 export const groupExpensesByType = (despesas) => {
   const grouped = ensureArray(despesas).reduce((acc, curr) => {
     const tipo = curr.tipoDespesa || 'Outras despesas';
@@ -99,6 +248,7 @@ export const buildDeputadoMetrics = ({
   eventos = [],
   discursos = [],
   votacoes = [],
+  relatoriasInferidas = [],
   fetchedAt,
 } = {}) => {
   const listaProposicoes = ensureArray(proposicoes);
@@ -106,6 +256,7 @@ export const buildDeputadoMetrics = ({
   const listaEventos = ensureArray(eventos);
   const listaDiscursos = ensureArray(discursos);
   const listaVotacoes = ensureArray(votacoes);
+  const listaRelatoriasInferidas = ensureArray(relatoriasInferidas);
   const camara = sourceWithFetch(SOURCES.camara, fetchedAt);
 
   const totalGasto = listaDespesas.reduce((acc, d) => acc + parseMoney(d.valorLiquido), 0);
@@ -279,6 +430,38 @@ export const buildDeputadoMetrics = ({
       explanationForCitizen: 'Relatoria so sera exibida como numero quando houver fonte oficial capaz de confirmar parlamentar, comissao, data e resultado.',
       warnings: ['Nunca tratamos autoria de proposicao como relatoria.'],
     }),
+    // HEURISTICA resgatada do TESTE2V1: pareceres/relatorias INFERIDOS por
+    // autoria (ver HEURISTIC_REATORIA_METHOD). Exibido SOMENTE com o rotulo
+    // honesto abaixo, status parcial e confianca baixa — nunca como
+    // "relatorias aprovadas". Quando vazio, fica indisponivel.
+    relatoriasInferidas: listaRelatoriasInferidas.length
+      ? createKpi({
+        id: 'relatoriasInferidas',
+        label: HEURISTIC_REATORIA_LABEL,
+        value: listaRelatoriasInferidas.length,
+        unit: 'proposicoes',
+        status: DATA_STATUS.partial,
+        sourceName: camara.sourceName,
+        sourceUrl: 'https://dadosabertos.camara.leg.br/api/v2/proposicoes?idDeputadoAutor={id}',
+        fetchedAt: camara.fetchedAt,
+        confidenceLevel: CONFIDENCE_LEVEL.low,
+        calculationMethod: HEURISTIC_REATORIA_METHOD,
+        explanationForCitizen: `Foram encontradas ${formatNumber(listaRelatoriasInferidas.length)} proposicoes de autoria deste deputado que PARECEM pareceres ou relatorias. Isso nao prova que ele foi relator nem que houve aprovacao.`,
+        warnings: [
+          'Heuristica, nao dado oficial: nao confirma relatoria nem aprovacao.',
+          'Nunca exiba este numero como "relatorias aprovadas".',
+        ],
+        breakdown: { itens: listaRelatoriasInferidas.slice(0, 12) },
+      })
+      : unavailableKpi({
+        id: 'relatoriasInferidas',
+        label: HEURISTIC_REATORIA_LABEL,
+        source: SOURCES.camara,
+        fetchedAt: camara.fetchedAt,
+        calculationMethod: HEURISTIC_REATORIA_METHOD,
+        explanationForCitizen: 'A busca heuristica por pareceres/relatorias de autoria nao retornou itens para este deputado e ano.',
+        warnings: ['Heuristica, nao dado oficial.'],
+      }),
   };
 };
 
@@ -313,6 +496,42 @@ export const buildSenadorMetrics = ({ relatorias = [], votacoes = [], despesas =
         calculationMethod: 'A fonte consultada nao retornou registros suficientes para confirmar relatorias.',
         explanationForCitizen: 'O FISCALIZA nao cria numero de relatorias sem retorno oficial verificavel.',
       }),
+    // Score de relatorias resgatado do TESTE2V1 (PEC 10, PLP/MPV 5, outros
+    // 1; score = min(100, soma * 2)) sobre o endpoint REAL do Senado
+    // (getSenadorRelatorias). O endpoint esta "a validar contra a API
+    // oficial": confianca media e aviso explicito ate teste ao vivo.
+    scoreRelatorias: (() => {
+      if (!listaRelatorias.length) {
+        return unavailableKpi({
+          id: 'scoreRelatorias',
+          label: 'Score de relatorias (Senado)',
+          source: SOURCES.senado,
+          fetchedAt: senado.fetchedAt,
+          calculationMethod: 'Score de relatorias do Senado (PEC 10, PLP/MPV 5, outros 1; score = min(100, soma * 2)). Sem materias relatadas retornadas, nao ha score.',
+          explanationForCitizen: 'Sem materias relatadas retornadas pela fonte do Senado, nao ha score de relatorias para exibir.',
+          warnings: ['Endpoint de relatorias do Senado a validar contra a API oficial.'],
+        });
+      }
+      const scored = scoreRelatorSenador(listaRelatorias);
+      return createKpi({
+        id: 'scoreRelatorias',
+        label: 'Score de relatorias (Senado)',
+        value: scored.score,
+        unit: 'pontos',
+        status: DATA_STATUS.partial,
+        sourceName: senado.sourceName,
+        sourceUrl: senado.sourceUrl,
+        fetchedAt: senado.fetchedAt,
+        confidenceLevel: CONFIDENCE_LEVEL.medium,
+        calculationMethod: 'Score calculado pelo FISCALIZA sobre materias relatadas do Senado: PEC 10 pontos, PLP/MPV 5 pontos, outros tipos 1 ponto; score = min(100, soma * 2).',
+        explanationForCitizen: `Score de ${scored.score} pontos a partir de ${scored.count} materias relatadas retornadas pela fonte do Senado.`,
+        warnings: [
+          'Endpoint de relatorias do Senado a validar contra a API oficial.',
+          'Score calculado pelo FISCALIZA, nao e dado oficial.',
+        ],
+        breakdown: { count: scored.count, resumo: scored.resumo, destaques: scored.destaques },
+      });
+    })(),
     votacoes: listaVotacoes.length
       ? createKpi({
         id: 'votacoes',
@@ -399,12 +618,82 @@ export const buildFiscalizationIndex = (metrics) => {
   });
 };
 
-// Compatibility exports for older screens/tests.
-export const calculateDeputadoProducaoLegislativa = (proposicoes) =>
-  buildDeputadoMetrics({ proposicoes }).projetosLegislativos;
+// Resgates do TESTE2V1 envolvidos no formato KPI do FISCALIZA
+// (mesclagem de 09/12/2026). Cada KPI carrega fonte, metodo, confianca e
+// avisos honestos; nenhum score e apresentado como dado oficial.
+export const calculateDeputadoProducaoLegislativa = (proposicoes, relatoriasInferidas, fetchedAt) => {
+  const scored = scoreProducaoDeputado(proposicoes, relatoriasInferidas);
+  return createKpi({
+    id: 'producaoLegislativa',
+    label: 'Producao legislativa (score)',
+    value: scored.score,
+    unit: 'pontos',
+    status: DATA_STATUS.partial,
+    sourceName: SOURCES.camara.sourceName,
+    sourceUrl: 'https://dadosabertos.camara.leg.br/api/v2/proposicoes?idDeputadoAutor={id}',
+    fetchedAt: fetchedAt || new Date().toISOString(),
+    confidenceLevel: CONFIDENCE_LEVEL.low,
+    calculationMethod: `Score do FISCALIZA: PL/PLP 20 pontos, PEC 60, MPV 30, parecer/relatoria inferida 40; normalizado para 0-100 com 300 pontos como referencia. Componente de relatoria: ${HEURISTIC_REATORIA_METHOD}`,
+    explanationForCitizen: `Score de ${scored.score} pontos (${scored.label}) a partir de ${scored.plCount} PL/PLP, ${scored.pecCount} PEC, ${scored.mpCount} MPV e ${scored.relatoriasCount} pareceres/relatorias inferidos por autoria.`,
+    warnings: [
+      'Score calculado pelo FISCALIZA, nao e dado oficial.',
+      `Relatorias: ${HEURISTIC_REATORIA_LABEL}.`,
+    ],
+    breakdown: scored,
+  });
+};
 
-export const calculateDeputadoGastos = (despesas) =>
-  buildDeputadoMetrics({ despesas }).totalGastoAno;
+export const calculateDeputadoRelatorScore = (relatoriasInferidas, fetchedAt) => {
+  const scored = scoreRelatorDeputado(relatoriasInferidas);
+  return createKpi({
+    id: 'relatorScore',
+    label: HEURISTIC_REATORIA_LABEL,
+    value: scored.score,
+    unit: 'pontos',
+    status: DATA_STATUS.partial,
+    sourceName: SOURCES.camara.sourceName,
+    sourceUrl: 'https://dadosabertos.camara.leg.br/api/v2/proposicoes?idDeputadoAutor={id}',
+    fetchedAt: fetchedAt || new Date().toISOString(),
+    confidenceLevel: CONFIDENCE_LEVEL.low,
+    calculationMethod: `10 pontos por parecer/relatoria inferido, teto 100. ${HEURISTIC_REATORIA_METHOD}`,
+    explanationForCitizen: `Score de ${scored.score} pontos a partir de ${scored.count} pareceres/relatorias inferidos por autoria — nao sao relatorias aprovadas confirmadas.`,
+    warnings: [
+      'Heuristica, nao dado oficial: nao confirma relatoria nem aprovacao.',
+      'Nunca exiba este numero como "relatorias aprovadas".',
+    ],
+    breakdown: scored,
+  });
+};
+
+export const calculateDeputadoGastos = (despesas, fetchedAt) => {
+  const lista = ensureArray(despesas);
+  if (!lista.length) {
+    return unavailableKpi({
+      id: 'eficienciaGastos',
+      label: 'Eficiencia de gastos (teto R$ 480 mil)',
+      source: SOURCES.camara,
+      fetchedAt,
+      calculationMethod: 'Score de eficiencia de gastos (teto anual de referencia R$ 480 mil). Sem despesas retornadas, nao ha score.',
+      explanationForCitizen: 'Sem despesas retornadas pela fonte oficial, nao ha como calcular eficiencia de gastos.',
+    });
+  }
+  const scored = scoreGastosDeputado(lista);
+  return createKpi({
+    id: 'eficienciaGastos',
+    label: 'Eficiencia de gastos (teto R$ 480 mil)',
+    value: scored.score,
+    unit: 'pontos',
+    status: DATA_STATUS.available,
+    sourceName: SOURCES.camara.sourceName,
+    sourceUrl: 'https://dadosabertos.camara.leg.br/api/v2/deputados/{id}/despesas',
+    fetchedAt: fetchedAt || new Date().toISOString(),
+    confidenceLevel: CONFIDENCE_LEVEL.high,
+    calculationMethod: 'Score de eficiencia de gastos do FISCALIZA: teto anual de referencia R$ 480 mil; score = max(0, (480000 - totalGasto) / 480000 * 100).',
+    explanationForCitizen: `Total gasto de ${formatCurrency(scored.totalGasto)} no ano; score de eficiencia ${scored.score} pontos (${scored.label}) frente ao teto de referencia de R$ 480 mil.`,
+    warnings: ['Score calculado pelo FISCALIZA, nao e dado oficial.'],
+    breakdown: scored,
+  });
+};
 
 export const calculateDeputadoAssiduity = (eventos) =>
   buildDeputadoMetrics({ eventos }).atividades;
@@ -412,16 +701,109 @@ export const calculateDeputadoAssiduity = (eventos) =>
 export const calculateDeputadoDiscursos = (discursos) =>
   buildDeputadoMetrics({ discursos }).discursos;
 
-export const calculateDeputadoOverallScore = () =>
-  unavailableKpi({
+// Score geral de deputado resgatado do TESTE2V1 (pesos 60/30/5/5).
+// Antes desta mesclagem, este export retornava "indisponivel" por falta de
+// base auditavel. Ele volta agora como KPI PARCIAL de confianca BAIXA,
+// porque o componente de producao inclui relatorias INFERIDAS por
+// heuristica (ver HEURISTIC_REATORIA_LABEL) — o aviso viaja no KPI e deve
+// ser exibido junto ao numero. Nao e dado oficial.
+export const calculateDeputadoOverallScore = (producao, gastos, assiduidade, discursos, fetchedAt) => {
+  if (!producao && !gastos && !assiduidade && !discursos) {
+    return unavailableKpi({
+      id: 'overall',
+      label: 'Score geral',
+      calculationMethod: 'Score geral do FISCALIZA (producao 60%, gastos 30%, assiduidade 5%, discursos 5%). Sem nenhum componente informado, nao ha score.',
+      explanationForCitizen: 'O FISCALIZA usa apenas indicadores com fonte e metodo explicados.',
+    });
+  }
+  const scored = scoreOverallDeputado(producao, gastos, assiduidade, discursos);
+  return createKpi({
     id: 'overall',
-    label: 'Score geral',
-    calculationMethod: 'O score geral antigo foi removido por falta de base auditavel.',
-    explanationForCitizen: 'O FISCALIZA usa apenas indicadores com fonte e metodo explicados.',
+    label: 'Score geral (60/30/5/5)',
+    value: scored.score,
+    unit: 'pontos',
+    status: DATA_STATUS.partial,
+    sourceName: 'FISCALIZA - metodologia calculada',
+    sourceUrl: '/sobre',
+    fetchedAt: fetchedAt || new Date().toISOString(),
+    confidenceLevel: CONFIDENCE_LEVEL.low,
+    calculationMethod: `Score geral do FISCALIZA: producao legislativa 60%, gastos 30%, assiduidade 5%, discursos 5%. O componente de producao inclui pareceres/relatorias INFERIDOS por autoria (heuristica): ${HEURISTIC_REATORIA_METHOD}`,
+    explanationForCitizen: `Score geral de ${scored.score} pontos (${scored.label}). E uma sintese calculada pelo site para orientar fiscalizacao, nao um dado oficial.`,
+    warnings: [
+      'Score calculado pelo FISCALIZA, nao e dado oficial.',
+      `Producao inclui ${HEURISTIC_REATORIA_LABEL}.`,
+    ],
+    breakdown: scored,
   });
+};
 
-export const calculateSenatorRelatorScore = (relatorias) =>
-  buildSenadorMetrics({ relatorias }).relatorias;
+export const calculateSenatorRelatorScore = (relatorias, fetchedAt) => {
+  const scored = scoreRelatorSenador(relatorias);
+  if (!scored.count) {
+    return unavailableKpi({
+      id: 'scoreRelatorias',
+      label: 'Score de relatorias (Senado)',
+      source: SOURCES.senado,
+      fetchedAt,
+      calculationMethod: 'Score de relatorias do Senado (PEC 10, PLP/MPV 5, outros 1; score = min(100, soma * 2)). Sem materias relatadas retornadas, nao ha score.',
+      explanationForCitizen: 'Sem materias relatadas retornadas pela fonte do Senado, nao ha score de relatorias para exibir.',
+      warnings: ['Endpoint de relatorias do Senado a validar contra a API oficial.'],
+    });
+  }
+  return createKpi({
+    id: 'scoreRelatorias',
+    label: 'Score de relatorias (Senado)',
+    value: scored.score,
+    unit: 'pontos',
+    status: DATA_STATUS.partial,
+    sourceName: SOURCES.senado.sourceName,
+    sourceUrl: SOURCES.senado.sourceUrl,
+    fetchedAt: fetchedAt || new Date().toISOString(),
+    confidenceLevel: CONFIDENCE_LEVEL.medium,
+    calculationMethod: 'Score calculado pelo FISCALIZA sobre materias relatadas do Senado: PEC 10 pontos, PLP/MPV 5 pontos, outros tipos 1 ponto; score = min(100, soma * 2).',
+    explanationForCitizen: `Score de ${scored.score} pontos a partir de ${scored.count} materias relatadas retornadas pela fonte do Senado.`,
+    warnings: [
+      'Endpoint de relatorias do Senado a validar contra a API oficial.',
+      'Score calculado pelo FISCALIZA, nao e dado oficial.',
+    ],
+    breakdown: scored,
+  });
+};
+
+// Comissoes estrategicas de senador (TESTE2V1): CCJ, CAE e CRE — titular
+// 30 pontos, suplente 10. Nao ha fetch de comissoes em nenhum repositorio,
+// entao este KPI so e calculado quando a lista de participacoes for
+// fornecida; sem ela, fica indisponivel.
+export const checkStrategicCommissions = (comissoes, fetchedAt) => {
+  const lista = ensureArray(comissoes);
+  if (!lista.length) {
+    return unavailableKpi({
+      id: 'comissoesEstrategicas',
+      label: 'Comissoes estrategicas (CCJ/CAE/CRE)',
+      source: SOURCES.senado,
+      fetchedAt,
+      calculationMethod: 'CCJ, CAE e CRE: titular 30 pontos, suplente 10 pontos. Sem lista de participacoes em comissoes, nao ha score.',
+      explanationForCitizen: 'A participacao em comissoes estrategicas ainda nao esta integrada a esta tela.',
+      warnings: ['Aguardando integracao de comissoes do Senado.'],
+    });
+  }
+  const scored = scoreComissoesEstrategicas(lista);
+  return createKpi({
+    id: 'comissoesEstrategicas',
+    label: 'Comissoes estrategicas (CCJ/CAE/CRE)',
+    value: scored.score,
+    unit: 'pontos',
+    status: DATA_STATUS.partial,
+    sourceName: SOURCES.senado.sourceName,
+    sourceUrl: SOURCES.senado.sourceUrl,
+    fetchedAt: fetchedAt || new Date().toISOString(),
+    confidenceLevel: CONFIDENCE_LEVEL.medium,
+    calculationMethod: 'Score do FISCALIZA: participacao em CCJ, CAE ou CRE — titular 30 pontos, suplente 10 pontos.',
+    explanationForCitizen: `Score de ${scored.score} pontos (${scored.label}) em comissoes estrategicas.`,
+    warnings: ['Score calculado pelo FISCALIZA, nao e dado oficial.'],
+    breakdown: scored,
+  });
+};
 
 export const calculateSenatorAssiduity = (votacoes) =>
   buildSenadorMetrics({ votacoes }).votacoes;

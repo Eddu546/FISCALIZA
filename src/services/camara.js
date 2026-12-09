@@ -82,16 +82,42 @@ export const getDeputadoProposicoes = async (id, ano) => {
   return data;
 };
 
+/**
+ * Busca PARECERES/RELATORIAS INFERIDAS por autoria de um deputado.
+ *
+ * HEURISTICA, NAO OFICIAL — leia antes de usar:
+ * A API da Camara nao tem filtro direto por relator, entao esta funcao
+ * consulta proposicoes de autoria do deputado (1 pagina, itens=100) e
+ * filtra as que PARECEM relatoria: sigla PARECER, REL ou PRC, ou ementa
+ * contendo "relator". Isso NAO confirma que o deputado foi relator, nem
+ * que a relatoria foi aprovada. O resultado so pode ser exibido com o
+ * rotulo "Pareceres/relatorias inferidas por autoria (heuristica, nao
+ * oficial)" — nunca como "relatorias aprovadas".
+ * Fonte: resgate de TESTE2V1/src/services/camara.js, adaptado para
+ * cachedJsonFetch (src/services/http.js) no padrao FISCALIZA.
+ */
 export const getDeputadoRelatorias = async (id, ano) => {
-  console.warn('[CAMARA API] Relatorias de deputados nao sao inferidas por autoria.', { id, ano });
-  const data = [];
-  data.__meta = {
-    fetchedAt: new Date().toISOString(),
-    sourceName: 'Camara dos Deputados - Dados Abertos',
-    sourceUrl: CAMARA_SOURCE_URL,
-    unavailableReason: 'Nao ha endpoint integrado que confirme relatorias aprovadas por deputado nesta tela.',
+  if (!id) return [];
+  const endpoint = `/proposicoes?idDeputadoAutor=${encodeURIComponent(id)}&ano=${encodeURIComponent(ano)}&itens=100`;
+  const raw = await fetchCamara(endpoint);
+  const lista = raw.data?.dados || [];
+  const inferidas = lista.filter(
+    (p) =>
+      p.siglaTipo === 'PARECER' ||
+      p.siglaTipo === 'REL' ||
+      p.siglaTipo === 'PRC' ||
+      (p.ementa && String(p.ementa).toLowerCase().includes('relator'))
+  );
+  inferidas.__meta = {
+    fetchedAt: raw.fetchedAt,
+    sourceName: raw.sourceName,
+    sourceUrl: raw.sourceUrl,
+    heuristic: true,
+    heuristicMethod:
+      'Proposicoes de autoria do deputado (1 pagina, itens=100) filtradas por sigla PARECER/REL/PRC ou ementa com "relator". Nao confirma relatoria nem aprovacao.',
+    honestLabel: 'Pareceres/relatorias inferidas por autoria (heuristica, nao oficial)',
   };
-  return data;
+  return inferidas;
 };
 
 export const getDeputadoDespesas = async (id, ano) => {

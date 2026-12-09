@@ -6,9 +6,9 @@ import { Map, CheckCircle, Rocket, Wrench } from 'lucide-react';
 const RoadmapPage = () => {
   const roadmapItems = [
     {
-      status: 'concluido',
+      status: 'parcial',
       title: 'Lançamento da Plataforma',
-      description: 'Cobertura de 100% dos dados federais (Câmara e Senado), incluindo perfis, despesas e votações.',
+      description: 'Plataforma no ar com perfis, despesas e votações da Câmara. A cobertura do Senado é parcial: relatorias usam endpoint a validar e despesas/discursos de senadores seguem indisponíveis até haver fonte confirmada.',
       icon: CheckCircle,
       color: 'green'
     },
@@ -22,7 +22,7 @@ const RoadmapPage = () => {
     {
       status: 'ativo',
       title: 'Meu DNA Político',
-      description: 'Desenvolvimento do quiz de afinidade para comparar as opiniões do usuário com as votações dos parlamentares.',
+      description: 'Quiz de afinidade ideológica estimada por partido. O DNA por votos reais depende de backend e está previsto para a fase 2.',
       icon: Rocket,
       color: 'yellow'
     },
@@ -51,6 +51,7 @@ const RoadmapPage = () => {
 
   const statusConfig = {
     concluido: { text: 'Concluído', icon: CheckCircle, color: 'green', bg: 'bg-green-100', text_color: 'text-green-700', border_color: 'border-green-200' },
+    parcial: { text: 'Parcial / Em Andamento', icon: Rocket, color: 'yellow', bg: 'bg-yellow-100', text_color: 'text-yellow-700', border_color: 'border-yellow-200' },
     ativo: { text: 'Em Desenvolvimento', icon: Rocket, color: 'yellow', bg: 'bg-yellow-100', text_color: 'text-yellow-700', border_color: 'border-yellow-200' },
     planejado: { text: 'Planejado', icon: Wrench, color: 'blue', bg: 'bg-blue-100', text_color: 'text-blue-700', border_color: 'border-blue-200' }
   };

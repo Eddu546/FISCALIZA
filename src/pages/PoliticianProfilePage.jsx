@@ -33,6 +33,7 @@ import {
   getDeputadoEventos,
   getDeputadoInfo,
   getDeputadoProposicoes,
+  getDeputadoRelatorias,
   getDeputadoVotacoes,
 } from '@/services/camara';
 import {
@@ -74,6 +75,7 @@ const PoliticianProfilePage = () => {
   const [loading, setLoading] = useState(true);
   const [partialError, setPartialError] = useState(false);
   const [proposicoes, setProposicoes] = useState([]);
+  const [relatoriasInferidas, setRelatoriasInferidas] = useState([]);
   const [despesas, setDespesas] = useState([]);
   const [eventos, setEventos] = useState([]);
   const [discursos, setDiscursos] = useState([]);
@@ -101,6 +103,7 @@ const PoliticianProfilePage = () => {
         const ano = parseInt(anoSelecionado, 10);
         const [
           listaProposicoes,
+          listaRelatoriasInferidas,
           listaDespesas,
           listaEventos,
           listaDiscursos,
@@ -109,6 +112,9 @@ const PoliticianProfilePage = () => {
           moradia,
         ] = await Promise.all([
           getDeputadoProposicoes(id, ano),
+          // Heuristica por autoria (ver src/services/camara.js): exibida
+          // somente com o rotulo honesto "inferidas por autoria".
+          getDeputadoRelatorias(id, ano),
           getDeputadoDespesas(id, ano),
           getDeputadoEventos(id, ano),
           getDeputadoDiscursos(id, ano),
@@ -126,6 +132,7 @@ const PoliticianProfilePage = () => {
         }
 
         setProposicoes(listaProposicoes || []);
+        setRelatoriasInferidas(listaRelatoriasInferidas || []);
         setDespesas(listaDespesas || []);
         setEventos(listaEventos || []);
         setDiscursos(listaDiscursos || []);
@@ -162,8 +169,8 @@ const PoliticianProfilePage = () => {
   }, [id, anoSelecionado, toast]);
 
   const metrics = useMemo(
-    () => buildDeputadoMetrics({ proposicoes, despesas, eventos, discursos, votacoes }),
-    [proposicoes, despesas, eventos, discursos, votacoes]
+    () => buildDeputadoMetrics({ proposicoes, despesas, eventos, discursos, votacoes, relatoriasInferidas }),
+    [proposicoes, despesas, eventos, discursos, votacoes, relatoriasInferidas]
   );
   const fiscalizationIndex = useMemo(() => buildFiscalizationIndex(metrics), [metrics]);
   const projetosComplexos = useMemo(() => filterComplexProjects(proposicoes), [proposicoes]);
@@ -204,7 +211,7 @@ const PoliticianProfilePage = () => {
                 </p>
               )}
               <div className="mt-5 rounded-lg border border-blue-100 bg-blue-50 p-4 text-sm text-blue-900">
-                Este perfil mostra apenas indicadores auditaveis ou explicitamente limitados. O FISCALIZA nao calcula faltas, relatorias aprovadas ou score geral quando a API nao sustenta esse numero diretamente.
+                Este perfil mostra apenas indicadores auditaveis ou explicitamente limitados. O FISCALIZA nao calcula faltas nem relatorias aprovadas quando a API nao sustenta esse numero diretamente. Pareceres e relatorias aparecem como "inferidos por autoria (heuristica, nao oficial)": sao proposicoes de autoria do deputado que parecem pareceres, sem confirmacao de relatoria ou aprovacao.
               </div>
               {partialError && (
                 <div className="mt-4 bg-yellow-50 border border-yellow-200 text-yellow-800 p-4 rounded-lg" role="alert">
@@ -254,6 +261,7 @@ const PoliticianProfilePage = () => {
               <TrustMetricCard metric={metrics.discursos} />
               <TrustMetricCard metric={metrics.votacoesNominais} />
               <TrustMetricCard metric={metrics.relatorias} />
+              <TrustMetricCard metric={metrics.relatoriasInferidas} />
               <TrustMetricCard metric={metrics.presenca} />
               <TrustMetricCard metric={fiscalizationIndex} />
             </div>

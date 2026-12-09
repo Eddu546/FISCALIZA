@@ -41,6 +41,61 @@ Camadas importantes:
 - `src/lib/legislative-logic.js`: calculos auditaveis.
 - `src/adapters/parliamentarians.js`: normalizacao comum de deputados e senadores.
 
+## Mesclagem 09/12/2026 (FISCALIZA + TESTE2V1)
+
+Esta copia unificada tem o FISCALIZA como base e resgata o que era
+aproveitavel do TESTE2V1, sem tocar em deploy, Supabase ou Vercel.
+
+### Resgatado do TESTE2V1
+
+- `src/lib/legislative-logic.js`: `calculateDeputadoProducaoLegislativa`
+  (PL/PLP 20, PEC 60, MPV 30, relatoria inferida 40, /300),
+  `calculateDeputadoRelatorScore` (10 pontos por item inferido, teto 100),
+  `calculateDeputadoGastos` (teto anual de referencia R$ 480 mil),
+  `calculateDeputadoOverallScore` (pesos 60/30/5/5),
+  `calculateSenatorRelatorScore` (PEC 10, PLP/MPV 5, outros 1; x2, teto 100)
+  e `checkStrategicCommissions` (CCJ/CAE/CRE: titular 30, suplente 10).
+  Todos viraram KPIs com fonte, metodo, confianca e avisos — nenhum score
+  e apresentado como dado oficial.
+- `src/services/camara.js`: `getDeputadoRelatorias` como HEURISTICA por
+  autoria (1 pagina, itens=100; filtra PARECER/REL/PRC ou ementa com
+  "relator"). Exibida somente como "Pareceres/relatorias inferidas por
+  autoria (heuristica, nao oficial)". A relatoria OFICIAL de deputado
+  continua indisponivel.
+- `src/services/senado.js`: `getSenadorRelatorias` com o endpoint REAL
+  (`/senador/{id}/relatorias?ano=`, `MateriasRelatadas.Materia`), marcado
+  como "a validar contra a API oficial" ate teste ao vivo.
+- `src/pages/DnaPoliticoPage.jsx`: 9 partidos a mais na tabela
+  (MISSÃO, NOVO, PODE, PSB, REDE, PCdoB, CIDADANIA, PV, PRD) com valores
+  estimados iniciais a revisar; busca paginada ate 513 deputados (antes:
+  200) via `cachedJsonFetch`; rotulo honesto "afinidade ideologica
+  estimada por partido" em toda a pagina.
+- `src/pages/RoadmapPage.jsx`: "Cobertura de 100% dos dados federais"
+  passou de `concluido` para `parcial/em andamento` (Senado parcial).
+
+### Descartado
+
+- `appolitica` e `APPolitica`: duplicatas com DNA aleatorio (`Math.random`).
+- Frontend do `appfinal`: duplicata mais antiga, sem as camadas de
+  honestidade de dados.
+- `plugins/visual-editor/`, `dist/`, `tmp/` e `.env.local` (vazado — jamais
+  copiado) do FISCALIZA original. O `.git` original tambem nao foi copiado
+  (o historico contem o `.env.local` vazado).
+- O score geral de deputado, que estava removido por falta de base
+  auditavel, voltou como KPI PARCIAL de confianca BAIXA, porque o
+  componente de producao inclui relatorias inferidas por heuristica — o
+  aviso viaja no KPI. O score geral de senador continua indisponivel.
+
+### Backend Express do appfinal: decisao
+
+NAO incorporado ao deploy. Ver
+`docs-referencia/appfinal-backend/README.md`: o `index.js` da raiz esta
+quebrado (importa `./routes` inexistentes), o frontend usa
+`localhost:8000` fixo, `analytics.js` esta vazio e `apiClient.js` e orfao.
+Foram copiados APENAS como referencia documental `votacoes.js` (DNA por
+votos reais + Laplace), `kpis.js` e `senadores.js` (endpoint autorias).
+O DNA por votos reais fica para a fase 2 (exige backend/serverless).
+
 ## Formato obrigatorio de KPI
 
 Todo KPI exibido deve seguir este formato:
@@ -93,7 +148,11 @@ Usado no projeto:
 - Lista de senadores em exercicio.
 - Detalhes de senador.
 
-Dados individuais de relatorias, votacoes, despesas e discursos do Senado ficam como indisponiveis nesta integracao quando a fonte nao retorna uma resposta confirmavel.
+Dados individuais de relatorias, votacoes, despesas e discursos do Senado
+ficam como indisponiveis nesta integracao quando a fonte nao retorna uma
+resposta confirmavel. Excecao: relatorias de senador usam o endpoint real
+(`/senador/{id}/relatorias`), exibidas com score parcial e aviso de
+"a validar contra a API oficial".
 
 ## KPIs implementados
 
@@ -121,18 +180,29 @@ Dados individuais de relatorias, votacoes, despesas e discursos do Senado ficam 
 - Atividades registradas.
 - Discursos registrados.
 - Votos nominais registrados, quando a API retorna dados.
+- Pareceres/relatorias inferidas por autoria (heuristica, nao oficial):
+  contagem parcial de confianca baixa, nunca "relatorias aprovadas".
+- Score de producao legislativa (PL/PLP 20, PEC 60, MPV 30, relatoria
+  inferida 40, /300), eficiencia de gastos (teto R$ 480 mil) e score geral
+  (60/30/5/5) — KPIs parciais calculados pelo FISCALIZA, nao dados oficiais.
 - Indice de Fiscalizacao Cidada.
 
 ### Senado
 
-- Relatorias, votacoes, despesas e discursos aparecem como indisponiveis quando a fonte individual nao e confirmada.
+- Relatorias: contagem e score parcial (PEC 10, PLP/MPV 5, outros 1; x2,
+  teto 100) sobre o endpoint real do Senado, com aviso de "a validar
+  contra a API oficial".
+- Votacoes, despesas e discursos aparecem como indisponiveis quando a
+  fonte individual nao e confirmada.
 - O perfil ainda mostra dados cadastrais oficiais do senador.
 
 ## KPIs indisponiveis por seguranca
 
 - Faltas em votacoes: nao e calculado sem denominador oficial de votacoes esperadas.
 - Presenca parlamentar percentual: nao e calculada quando so ha eventos/votos isolados.
-- Relatorias aprovadas de deputado: nao e inferida por autoria.
+- Relatorias aprovadas de deputado: nao e inferida por autoria. O que
+  existe e a contagem separada "Pareceres/relatorias inferidas por
+  autoria (heuristica, nao oficial)", com status parcial e confianca baixa.
 - Proposicoes aprovadas: nao e exibida sem confirmacao por tramitacao/votacao.
 - Rankings nacionais/estaduais de gasto: ficam indisponiveis ate o admin sincronizar uma base anual com pelo menos 450 deputados.
 
@@ -280,6 +350,13 @@ A comparacao nao define quem e melhor ou pior. Ela organiza perguntas de fiscali
 - Selo de austeridade depende do portal oficial de moradia da Camara; quando a pagina nao puder ser lida com seguranca, a conclusao fica em analise.
 - Painel de despesas sensiveis depende do nome das categorias CEAP retornadas pela Camara; se a Camara mudar nomes de categorias, o agrupamento deve ser revisado.
 - Senado tem integracoes individuais conservadoras: se a fonte nao for confirmada, a tela mostra indisponivel.
+- Relatorias de senador usam endpoint real, mas ainda sem teste ao vivo
+  nesta copia: exibidas com confianca media e aviso de validacao pendente.
+- `checkStrategicCommissions` (CCJ/CAE/CRE) existe como calculo, mas
+  nenhuma tela o usa: nao ha fetch de comissoes em nenhum repositorio.
+- Os valores de perfil ideologico dos 9 partidos adicionados ao DNA
+  (MISSÃO, NOVO, PODE, PSB, REDE, PCdoB, CIDADANIA, PV, PRD) sao
+  estimativas iniciais a revisar, nao dados oficiais.
 - A data `fetchedAt` representa o momento em que o FISCALIZA consultou ou calculou o dado.
 
 ## Debug comum

@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import { Dna, ArrowRight, CheckCircle, RefreshCw, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Link } from 'react-router-dom';
+import { cachedJsonFetch } from '@/services/http';
 
 const DnaPoliticoPage = () => {
   const [step, setStep] = useState('intro'); // intro, quiz, results
@@ -26,6 +27,16 @@ const DnaPoliticoPage = () => {
   ];
 
   // Mapeamento ideológico por partido (escala: 1=esquerda, 5=direita)
+  // ATENCAO — ESTIMATIVA, NAO VOTACAO REAL: estes valores comparam as
+  // respostas do usuario com um perfil ideologico ESTIMADO do partido.
+  // O resultado e "afinidade ideologica estimada por partido" e NAO prova
+  // que o parlamentar vota como o usuario. O DNA por votos reais depende
+  // de backend (fase 2 — ver docs-referencia/appfinal-backend/README.md).
+  // Os 9 partidos abaixo (mesclagem 09/12/2026) receberam valores
+  // ESTIMADOS iniciais no mesmo padrao 1-5, a revisar — nao sao dados
+  // oficiais. A grafia 'MISSAO' (sem acento) existe como alias porque a
+  // API da Camara pode devolver as duas formas; o FISCALIZA corrige
+  // Kim Kataguiri (204536) para 'MISSÃO' em src/lib/party-corrections.js.
   const perfilPartido = {
     'PL':           { q1:5, q2:5, q3:5, q4:5, q5:5, q6:5, q7:3, q8:1, q9:1, q10:5 },
     'PP':           { q1:4, q2:4, q3:5, q4:5, q5:4, q6:4, q7:3, q8:2, q9:1, q10:5 },
@@ -39,6 +50,17 @@ const DnaPoliticoPage = () => {
     'PSDB':         { q1:4, q2:2, q3:3, q4:3, q5:4, q6:3, q7:4, q8:2, q9:3, q10:3 },
     'AVANTE':       { q1:3, q2:2, q3:3, q4:3, q5:3, q6:3, q7:4, q8:3, q9:3, q10:3 },
     'SOLIDARIEDADE':{ q1:3, q2:3, q3:4, q4:4, q5:3, q6:3, q7:3, q8:3, q9:2, q10:4 },
+    // --- Partidos adicionados na mesclagem (valores ESTIMADOS a revisar) ---
+    'MISSÃO':       { q1:5, q2:4, q3:4, q4:3, q5:5, q6:4, q7:5, q8:1, q9:2, q10:3 },
+    'MISSAO':       { q1:5, q2:4, q3:4, q4:3, q5:5, q6:4, q7:5, q8:1, q9:2, q10:3 },
+    'NOVO':         { q1:5, q2:3, q3:3, q4:4, q5:5, q6:3, q7:4, q8:1, q9:2, q10:4 },
+    'PODE':         { q1:4, q2:3, q3:4, q4:3, q5:4, q6:3, q7:3, q8:2, q9:2, q10:3 },
+    'PSB':          { q1:2, q2:2, q3:2, q4:2, q5:3, q6:2, q7:4, q8:4, q9:4, q10:2 },
+    'REDE':         { q1:2, q2:1, q3:2, q4:1, q5:3, q6:2, q7:4, q8:4, q9:5, q10:1 },
+    'PCdoB':        { q1:1, q2:1, q3:1, q4:1, q5:2, q6:1, q7:4, q8:5, q9:5, q10:1 },
+    'CIDADANIA':    { q1:3, q2:2, q3:3, q4:3, q5:4, q6:3, q7:4, q8:3, q9:3, q10:3 },
+    'PV':           { q1:2, q2:1, q3:2, q4:1, q5:3, q6:2, q7:4, q8:4, q9:4, q10:1 },
+    'PRD':          { q1:4, q2:3, q3:4, q4:4, q5:4, q6:3, q7:3, q8:2, q9:2, q10:4 },
   };
 
   const respostaParaEscala = (resposta, perguntaId) => {
@@ -71,11 +93,20 @@ const DnaPoliticoPage = () => {
       });
       const temas = Object.keys(perfilUsuario);
 
-      const response = await fetch('/api/camara/api/v2/deputados?ordem=ASC&ordenarPor=nome&itens=200', {
-        headers: { 'Accept': 'application/json' }
-      });
-      const data = await response.json();
-      const todosDeputados = data.dados || [];
+      // Busca TODOS os deputados em exercicio (513 cadeiras) com paginacao,
+      // via cachedJsonFetch (cache em memoria + retry). Antes, a busca era
+      // um fetch direto limitado a 200 deputados e ignorava o restante.
+      const todosDeputados = [];
+      for (let pagina = 1; pagina <= 6; pagina += 1) {
+        const result = await cachedJsonFetch(
+          `/api/camara/api/v2/deputados?ordem=ASC&ordenarPor=nome&itens=100&pagina=${pagina}`,
+          { cacheTtlMs: 1000 * 60 * 10, retries: 2, timeoutMs: 12000 }
+        );
+        if (result.error || !result.data) break;
+        const paginaDados = result.data.dados || [];
+        todosDeputados.push(...paginaDados);
+        if (paginaDados.length < 100 || todosDeputados.length >= 513) break;
+      }
 
       const comAfinidade = todosDeputados
         .filter(dep => perfilPartido[dep.siglaPartido])
@@ -126,7 +157,7 @@ const DnaPoliticoPage = () => {
     <>
       <Helmet>
         <title>Meu DNA Político - Fiscaliza, MBL!</title>
-        <meta name="description" content="Descubra quais políticos votam como você. Responda ao quiz e veja seu nível de afinidade com os parlamentares." />
+        <meta name="description" content="Descubra sua afinidade ideológica estimada por partido. Responda ao quiz e veja o nível de afinidade estimada com os parlamentares — não é o histórico de votação deles." />
       </Helmet>
 
       <div className="bg-gray-50 text-gray-900 min-h-screen flex flex-col items-center justify-center p-4">
@@ -139,7 +170,7 @@ const DnaPoliticoPage = () => {
             <Dna className="w-20 h-20 mx-auto text-yellow-500 mb-6" />
             <h1 className="text-4xl md:text-5xl font-extrabold mb-4">Descubra o seu DNA Político</h1>
             <p className="text-lg text-gray-600 mb-8">
-              Responda a 10 perguntas-chave e revelaremos quais parlamentares têm o histórico de votação mais alinhado com as suas opiniões.
+              Responda a 10 perguntas-chave e revelaremos uma afinidade ideológica estimada por partido com os parlamentares. Este quiz não usa o histórico de votação de ninguém: ele compara suas respostas com um perfil ideológico estimado de cada partido.
             </p>
             <Button size="lg" className="bg-yellow-400 text-black hover:bg-yellow-500 font-bold" onClick={() => setStep('quiz')}>
               Começar o Quiz
@@ -195,8 +226,12 @@ const DnaPoliticoPage = () => {
                     <CheckCircle className="w-20 h-20 mx-auto text-green-500 mb-6" />
                     <h1 className="text-4xl md:text-5xl font-extrabold mb-4">Seu Resultado!</h1>
                     <p className="text-lg text-gray-600">
-                        Com base nas suas respostas, estes são os parlamentares com maior afinidade ideológica com você.
+                        Com base nas suas respostas, estes são os parlamentares com maior afinidade ideológica estimada com você.
                     </p>
+                    <div className="mt-4 mx-auto max-w-2xl rounded-lg border border-yellow-200 bg-yellow-50 p-4 text-sm text-yellow-900 text-left">
+                      <p className="font-bold">Afinidade ideológica estimada por partido — não é voto real.</p>
+                      <p className="mt-1">O percentual compara suas respostas com um perfil ideológico estimado do partido do parlamentar. Ele não usa votações nominais e não prova que o parlamentar vota como você. O DNA por votos reais depende de backend e está previsto para a fase 2.</p>
+                    </div>
                     </div>
                     <div className="space-y-4">
                     {results.map((politician, index) => (
@@ -219,7 +254,7 @@ const DnaPoliticoPage = () => {
                             <p className="text-sm text-gray-500">{politician.party}</p>
                         </div>
                         <div className="text-right">
-                            <p className="text-sm text-gray-500">Afinidade</p>
+                            <p className="text-sm text-gray-500">Afinidade ideológica estimada</p>
                             <p className={`text-2xl font-bold ${politician.affinity > 70 ? 'text-green-500' : politician.affinity < 30 ? 'text-red-500' : 'text-yellow-500'}`}>
                             {politician.affinity}%
                             </p>
